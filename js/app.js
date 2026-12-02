@@ -70,9 +70,17 @@ function showSavedState() {
     keyInput.placeholder = `${saved.hint}••-•••• (saved)`;
     $("#connect-btn").textContent = "Connect";
   }
-  const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  // Recommend saving the page, with the steps for this device. Not shown once it runs as a home-screen app.
+  const ua = navigator.userAgent;
+  const isIos = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/.test(ua);
   const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || navigator.standalone;
-  $("#pwa-hint").hidden = !(isIos && !standalone);
+  $("#bookmark-tip").hidden = !!standalone;
+  $("#bookmark-how").textContent = isIos
+    ? "Tap Share, then Add to Home Screen. It opens full screen, like an app, and you can always find it again."
+    : isAndroid
+      ? "Tap the ⋮ menu, then Add to Home screen (or the star to bookmark it). The home-screen icon opens full screen."
+      : "Press Ctrl+D (Cmd+D on Mac) to bookmark it, so you can always find it again.";
 }
 
 // ---------- session ----------
