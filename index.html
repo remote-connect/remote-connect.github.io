@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0f11">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="RemoteConnect">
+  <meta name="robots" content="noindex">
+  <title>RemoteConnect</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/session.js">
+  <link rel="modulepreload" href="js/input.js">
+</head>
+<body>
+  <!-- Line icons (drawn for this app), used as <svg><use href="#i-…"/></svg> -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h1M11 10h1M15 10h2M7 14h10"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></symbol>
+      <symbol id="i-trackpad" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 15h16M12 15v4"/></symbol>
+      <symbol id="i-touch" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="7"/></symbol>
+      <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 7v3"/></symbol>
+      <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9.5 5V3.5h5V5"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7zM14 3.5v4h4"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/><path d="M9 10h6v4H9z"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- ============ Login ============ -->
+  <main id="login" class="screen">
+    <div class="login-card">
+      <h1>RemoteConnect</h1>
+      <p class="sub">Enter the 8-character key shown in the RemoteConnect app on your PC.</p>
+      <form id="login-form" autocomplete="off">
+        <input id="key" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false"
+               maxlength="11" placeholder="XXXX-XXXX" aria-label="Connection key">
+        <label class="check"><input type="checkbox" id="remember" checked> Remember on this device</label>
+        <button type="submit" class="primary big" id="connect-btn">Connect</button>
+      </form>
+      <p id="login-status" class="status" role="status"></p>
+      <p class="hint" id="pwa-hint" hidden>iPhone: Share → Add to Home Screen for true fullscreen.</p>
+    </div>
+  </main>
+
+  <!-- ============ Session ============ -->
+  <section id="session" class="screen" hidden>
+    <div id="stage">
+      <div id="layer">
+        <video id="screen" playsinline autoplay muted disablepictureinpicture disableremoteplayback></video>
+        <img id="cursor" alt="" decoding="sync">
+      </div>
+      <div id="overlay-status" hidden></div>
+      <div id="desk-badge" hidden></div>
+      <button id="sound-btn" hidden>Tap for sound</button>
+    </div>
+
+    <!-- floating toolbar -->
+    <nav id="toolbar">
+      <button id="tb-handle" title="Menu" aria-label="Menu"><svg class="i"><use href="#i-menu"/></svg></button>
+      <div id="tb-items">
+        <button data-panel="keyboard" title="Keyboard" aria-label="Keyboard"><svg class="i"><use href="#i-keyboard"/></svg></button>
+        <button data-panel="shortcuts" title="Shortcuts" aria-label="Shortcuts"><svg class="i"><use href="#i-grid"/></svg></button>
+        <button id="tb-mode" title="Mouse mode" aria-label="Mouse mode"><svg class="i"><use href="#i-trackpad"/></svg></button>
+        <button data-panel="mousebar" title="Mouse buttons" aria-label="Mouse buttons"><svg class="i"><use href="#i-mouse"/></svg></button>
+        <button data-panel="clipboard" title="Clipboard" aria-label="Clipboard"><svg class="i"><use href="#i-clipboard"/></svg></button>
+        <button data-panel="files" title="Files" aria-label="Files"><svg class="i"><use href="#i-folder"/></svg></button>
+        <button data-panel="settings" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-sliders"/></svg></button>
+        <button id="tb-full" title="Fullscreen" aria-label="Fullscreen"><svg class="i"><use href="#i-expand"/></svg></button>
+        <button id="tb-zoom" title="Fit screen (or triple-tap)" aria-label="Fit screen"><svg class="i"><use href="#i-fit"/></svg></button>
+        <button id="tb-disconnect" title="Disconnect" aria-label="Disconnect" class="danger"><svg class="i"><use href="#i-close"/></svg></button>
+      </div>
+    </nav>
+    <div id="held-chips"></div>
+
+    <!-- on-screen mouse -->
+    <div id="mousebar" class="dock" hidden>
+      <button data-btn="0">Left</button>
+      <div class="scroll-strip" title="Drag to scroll">Scroll</div>
+      <button data-btn="1">Middle</button>
+      <button data-btn="2">Right</button>
+    </div>
+
+    <!-- bottom sheets -->
+    <div id="panel-keyboard" class="sheet-panel kb" hidden></div>
+    <div id="panel-shortcuts" class="sheet-panel" hidden></div>
+    <div id="panel-clipboard" class="sheet-panel" hidden>
+      <h3>Clipboard</h3>
+      <label>PC clipboard</label>
+      <textarea id="clip-pc" readonly placeholder="Copy something on the PC…"></textarea>
+      <div class="row"><button id="clip-to-phone" class="primary">Copy to phone</button></div>
+      <label>Send to PC</label>
+      <textarea id="clip-phone" placeholder="Type or paste text here"></textarea>
+      <div class="row">
+        <button id="clip-paste">Paste from phone</button>
+        <button id="clip-send" class="primary">Send to PC clipboard</button>
+        <button id="clip-type">Type it on PC</button>
+      </div>
+    </div>
+    <div id="panel-files" class="sheet-panel" hidden></div>
+    <div id="panel-settings" class="sheet-panel" hidden>
+      <h3>Settings</h3>
+      <label>Quality</label>
+      <div class="seg" id="quality">
+        <button data-q="auto">Auto</button>
+        <button data-q="saver">Data saver</button>
+        <button data-q="balanced">Balanced</button>
+        <button data-q="max">Max</button>
+      </div>
+      <label>Mouse speed <span id="sens-val"></span></label>
+      <input type="range" id="sens" min="0.3" max="3" step="0.1">
+      <label class="check"><input type="checkbox" id="audio-on" checked> PC sound</label>
+      <label class="check"><input type="checkbox" id="stats-on"> Show connection stats</label>
+      <label class="check"><input type="checkbox" id="phys-on" checked> Warn me when someone uses the PC</label>
+      <div class="row">
+        <button id="block-input">Block the PC's own mouse and keyboard</button>
+      </div>
+      <dl class="help">
+        <dt>Touchpad mode</dt>
+        <dd>Drag to move. Tap to click. Tap then drag to drag and drop. Long press or two-finger tap for right click.
+          Two-finger drag to scroll. Pinch to zoom. Three-finger tap for middle click.</dd>
+        <dt>Touch mode</dt>
+        <dd>Tap exactly where you want to click.</dd>
+        <dt>Zoom</dt>
+        <dd>Pinch to zoom. When zoomed in, two-finger drag moves the view. Triple-tap to see the whole screen again.</dd>
+        <dt>Keyboard</dt>
+        <dd>Tap Ctrl, Shift, Alt or Win once to hold it for the next key; double-tap to lock it on.
+          Hold + any key keeps that key pressed.</dd>
+      </dl>
+    </div>
+    <div id="editor" class="modal" hidden></div>
+
+    <div id="stats" hidden></div>
+
+    <!-- someone is at the PC -->
+    <div id="phys-alert" hidden>
+      <div class="pa-title">Someone is using the PC's <span id="phys-kind">mouse</span></div>
+      <div class="pa-actions">
+        <button data-pa="lock">Lock</button>
+        <button data-pa="block">Block their input</button>
+        <button data-pa="shutdown" class="danger">Shut down</button>
+        <button data-pa="dismiss">Ignore for 10 min</button>
+      </div>
+    </div>
+
+    <textarea id="type-sink" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Type"></textarea>
+  </section>
+
+  <div id="toast" role="status"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
