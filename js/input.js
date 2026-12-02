@@ -15,6 +15,8 @@ const MULTI_TAP_DIST = 40;   // and max distance (css px)
 const TRIPLE_WAIT = 150;     // when zoomed in, the 2nd click of a double tap waits this long for a 3rd tap
 const MAX_ZOOM = 6;
 const WHEEL_PER_PX = 4;      // wheel units (120 = one notch) per css px of two-finger drag
+const SETTLE_MS = 250;       // pointer reports from the PC are applied once the finger has been still this long
+const PENDING_MAX_AGE = 1500; // a move not confirmed by the PC after this long is treated as lost
 
 export class InputController {
   constructor(session, { stage, layer, video, cursor }) {
@@ -43,6 +45,9 @@ export class InputController {
     this.reported = { x: 960, y: 540, seq: 0 };
     this.pending = []; // [{seq, dx, dy}] not yet acknowledged by PC
     this.moveSeq = 0;
+    this.absSeq = 0;      // seq of the last absolute move (tap): older reports are out of date
+    this.absAt = 0;
+    this.settleTimer = null;
     this.acc = { dx: 0, dy: 0, wy: 0, wx: 0 };
     this.shapes = new Map();
 
@@ -124,12 +129,36 @@ export class InputController {
   onCursor(msg) {
     // msg: {x, y, v, s (last applied move seq), id (shape)}
     this.reported = { x: msg.x, y: msg.y, seq: msg.s ?? this.reported.seq };
-    this.pending = this.pending.filter((p) => p.seq > this.reported.seq);
-    let x = msg.x, y = msg.y;
-    for (const p of this.pending) { x += p.dx; y += p.dy; }
-    this.cur = { x: this.clampX(x), y: this.clampY(y), visible: msg.v !== false };
+    this.cur.visible = msg.v !== false;
     if (msg.id != null) this.setShape(msg.id);
+    // While the finger is moving, the phone's own prediction is right and reports are already behind it
+    // (they travel back over the network, and Windows can report the spot from one move earlier).
+    // Taking them then makes the pointer jump back and forth, so line up only once movement stops.
+    if (this.settleTimer) this.drawCursor();
+    else this.settle();
+  }
+
+  /** Lines the pointer up with where the PC says it is, plus the moves the PC hasn't applied yet. */
+  settle() {
+    clearTimeout(this.settleTimer);
+    this.settleTimer = null;
+    const r = this.reported;
+    const now = performance.now();
+    // From before the last tap: out of date. Time-limited, since the PC's count restarts if the PC agent restarts.
+    if (r.seq < this.absSeq && now - this.absAt < PENDING_MAX_AGE) { this.drawCursor(); return; }
+    // Moves on the unreliable channel can be lost; after a while the PC's position is the truth.
+    this.pending = this.pending.filter((p) => p.seq > r.seq && now - p.t < PENDING_MAX_AGE);
+    let x = r.x, y = r.y;
+    for (const p of this.pending) { x += p.dx; y += p.dy; }
+    this.cur.x = this.clampX(x);
+    this.cur.y = this.clampY(y);
     this.drawCursor();
+  }
+
+  /** Called on every local move: hold off reports until the finger has been still for SETTLE_MS. */
+  holdReports() {
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => this.settle(), SETTLE_MS);
   }
 
   onCursorShape(msg) {
@@ -172,11 +201,12 @@ export class InputController {
     this.cur.y = this.clampY(this.cur.y + dy);
     this.drawCursor();
     this.follow();
+    this.holdReports();
     const ix = Math.round(a.dx), iy = Math.round(a.dy);
     if (!ix && !iy) return;
     a.dx -= ix; a.dy -= iy;
     const seq = ++this.moveSeq;
-    this.pending.push({ seq, dx: ix, dy: iy });
+    this.pending.push({ seq, dx: ix, dy: iy, t: performance.now() });
     if (this.pending.length > 240) this.pending.shift();
     this.session.sendInput({ t: "mm", dx: ix, dy: iy, s: seq });
   }
@@ -186,8 +216,11 @@ export class InputController {
     this.cur.x = x;
     this.cur.y = y;
     this.drawCursor();
+    this.holdReports();
     // Absolute moves go on the ordered channel so a following click always lands where you tapped.
-    this.session.sendCtl({ t: "ma", x: Math.round(x), y: Math.round(y), s: ++this.moveSeq });
+    this.absSeq = ++this.moveSeq;
+    this.absAt = performance.now();
+    this.session.sendCtl({ t: "ma", x: Math.round(x), y: Math.round(y), s: this.absSeq });
     this.pending = [];
   }
 
