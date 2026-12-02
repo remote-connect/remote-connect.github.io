@@ -210,8 +210,12 @@ export class Relay extends EventTarget {
     const config = { codec: "opus", sampleRate: 48000, numberOfChannels: 2 };
     AudioDecoder.isConfigSupported(config).then((r) => {
       if (!r.supported || this.closed) return;
+      // iPhone: play like media, so the silent switch doesn't mute it (as it does for page sounds).
+      try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
       const Ctx = window.AudioContext || window.webkitAudioContext;
       this.audioCtx = new Ctx({ latencyHint: "interactive", sampleRate: 48000 });
+      this.audioCtx.onstatechange = () => this.onAudioState?.(this.audioCtx.state);
+      this.onAudioState?.(this.audioCtx.state);
       this.audioDecoder = new AudioDecoder({ output: (d) => this.playAudio(d), error: () => { this.audioDecoder = null; } });
       this.audioDecoder.configure(config);
       this.audioTs = 0;
@@ -221,7 +225,9 @@ export class Relay extends EventTarget {
 
   /** Browsers only start sound after a tap; the page calls this on every tap. */
   resumeAudio() {
-    if (this.audioCtx?.state === "suspended") this.audioCtx.resume().catch(() => {});
+    // "suspended" until a tap; iPhone also uses "interrupted" after a call or switching apps.
+    if (this.audioCtx && this.audioCtx.state !== "running" && this.audioCtx.state !== "closed")
+      this.audioCtx.resume().catch(() => {});
   }
 
   decodeAudio(body) {

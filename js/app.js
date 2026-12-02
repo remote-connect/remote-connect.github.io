@@ -135,10 +135,15 @@ function attachRelay(relay) {
   const c = $("#screen-relay");
   c.hidden = false;
   relay.setCanvas(c);
+  // Offer "Tap for sound" while the browser still holds the sound back.
+  relay.onAudioState = (state) => { $("#sound-btn").hidden = state === "running" || !$("#audio-on").checked; };
+  if (relay.audioCtx) relay.onAudioState(relay.audioCtx.state);
 }
 
 // Browsers only allow sound after a tap: relay mode plays its own audio, so unlock it on any tap.
-document.addEventListener("pointerdown", () => session?.relay?.resumeAudio(), { capture: true, passive: true });
+// On phones a touch counts only when the finger lifts (pointerup / touchend), not on pointerdown.
+for (const type of ["pointerdown", "pointerup", "touchend", "click", "keydown"])
+  document.addEventListener(type, () => session?.relay?.resumeAudio(), { capture: true, passive: true });
 
 let wakeLock = null;
 async function keepPhoneAwake() {
@@ -177,7 +182,12 @@ function leaveSession() {
 
 function enableSound() {
   const v = $("#screen");
-  if (session?.relay) { $("#sound-btn").hidden = true; session.relay.resumeAudio(); return; }
+  if (session?.relay) {
+    const st = session.relay.audioCtx?.state;
+    $("#sound-btn").hidden = !st || st === "running" || !$("#audio-on").checked;
+    session.relay.resumeAudio();
+    return;
+  }
   if (!$("#audio-on").checked) { v.muted = true; return; }
   v.muted = false;
   v.play().then(() => ($("#sound-btn").hidden = true)).catch(() => {
@@ -425,6 +435,7 @@ function buildUi() {
   const uiState = { input, keyboard, shortcuts, files, blocked: false };
   $("#block-input").onclick = () => session.sendCtl({ t: "act", a: uiState.blocked ? "unblockInput" : "blockInput" });
   $("#sound-btn").onclick = () => {
+    if (session?.relay) { session.relay.resumeAudio(); return; } // the button hides once sound runs
     const v = $("#screen");
     v.muted = false;
     v.play().catch(() => {});
