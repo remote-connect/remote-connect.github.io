@@ -119,6 +119,11 @@ body.panel-open .dock { bottom: calc(var(--panel-h, 0px) + 10px); }
   padding: 12px calc(12px + var(--safe-r)) calc(12px + var(--safe-b)) calc(12px + var(--safe-l));
   max-height: 62vh; overflow-y: auto; overscroll-behavior: contain;
 }
+/* small close button floating just above the open panel's top-right corner */
+#panel-close {
+  position: absolute; right: calc(8px + var(--safe-r)); bottom: calc(var(--panel-h, 0px) + 8px); z-index: 26;
+  width: 36px; height: 36px; padding: 0; display: grid; place-items: center; background: var(--surface);
+}
 .sheet-panel h3 { margin: 2px 0 8px; font-size: 15px; font-weight: 600; }
 .sheet-panel textarea { min-height: 70px; resize: vertical; }
 

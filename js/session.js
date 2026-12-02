@@ -206,6 +206,31 @@ export class Session extends EventTarget {
       }
     };
     this.every(2000, () => this.collectStats());
+    this.every(400, () => this.watchFreeze().catch(() => {}));
+  }
+
+  /**
+   * Frozen-picture guard. If video packets keep arriving but nothing gets decoded, a packet was lost and
+   * the decoder is waiting for a keyframe that may never come: ask the PC for one right away.
+   */
+  async watchFreeze() {
+    const pc = this.pc;
+    if (!pc || pc.connectionState !== "connected" || document.hidden) return;
+    const report = await pc.getStats();
+    let v;
+    report.forEach((r) => { if (r.type === "inbound-rtp" && r.kind === "video") v = r; });
+    if (!v) return;
+    const now = performance.now();
+    const f = this.freeze;
+    if (!f || f.pc !== pc || v.framesDecoded !== f.frames) {
+      this.freeze = { pc, frames: v.framesDecoded, packets: v.packetsReceived, since: now, asked: f?.pc === pc ? f.asked : 0 };
+      return;
+    }
+    if (v.packetsReceived > f.packets && now - f.since > 800 && now - f.asked > 1000) {
+      f.asked = now;
+      this.sendCtl({ t: "kf" });
+      console.info("video stalled: asked the PC for a keyframe");
+    }
   }
 
   onConnected() {
@@ -274,6 +299,7 @@ export class Session extends EventTarget {
     this.pc = this.ws = this.ctl = this.file = this.input = null;
     this.sessionKey = null;
     this.lastStats = null;
+    this.freeze = null;
   }
 
   close() {

@@ -256,13 +256,19 @@ function buildUi() {
   const panels = ["keyboard", "shortcuts", "clipboard", "files", "settings"];
   const closePanels = () => {
     panels.forEach((p) => ($(`#panel-${p}`).hidden = true));
+    $("#panel-close").hidden = true;
     document.querySelectorAll("#tb-items [data-panel]").forEach((b) => b.classList.remove("active"));
     document.body.classList.remove("panel-open");
   };
   const syncPanelHeight = () => {
     const open = panels.map((p) => $(`#panel-${p}`)).find((el) => !el.hidden);
     document.body.style.setProperty("--panel-h", open ? `${open.offsetHeight}px` : "0px");
+    $("#panel-close").hidden = !open;
   };
+  // Panels change height as they fill (file lists, shortcuts): keep the X and the mouse bar above them.
+  const ro = new ResizeObserver(syncPanelHeight);
+  panels.forEach((p) => ro.observe($(`#panel-${p}`)));
+  $("#panel-close").onclick = () => { closePanels(); syncPanelHeight(); };
   document.querySelectorAll("#tb-items [data-panel]").forEach((b) => {
     b.onclick = () => {
       const name = b.dataset.panel;
@@ -277,6 +283,7 @@ function buildUi() {
       const wasOpen = !el.hidden;
       closePanels();
       if (!wasOpen) {
+        tb.classList.remove("open"); // the panel's own X closes it; keep the menu out of the way
         el.hidden = false;
         b.classList.add("active");
         document.body.classList.add("panel-open");
