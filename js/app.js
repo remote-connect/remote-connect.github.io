@@ -93,6 +93,7 @@ function start(creds) {
     showSavedState();
   });
   session.addEventListener("stream", (e) => attachStream(e.detail));
+  session.addEventListener("relay", (e) => attachRelay(e.detail));
   session.addEventListener("connected", () => enterSession());
   session.addEventListener("lost", () => showOverlay("Connection lost — reconnecting…"));
   session.addEventListener("ctl", (e) => onCtl(e.detail));
@@ -120,9 +121,24 @@ function showOverlay(text) {
 
 function attachStream(stream) {
   const v = $("#screen");
+  v.hidden = false;
+  $("#screen-relay").hidden = true;
   if (v.srcObject !== stream) v.srcObject = stream;
   v.play().catch(() => {});
 }
+
+/** Relay mode: the picture is decoded by the page itself and drawn on a canvas instead of a video element. */
+function attachRelay(relay) {
+  const v = $("#screen");
+  v.srcObject = null;
+  v.hidden = true;
+  const c = $("#screen-relay");
+  c.hidden = false;
+  relay.setCanvas(c);
+}
+
+// Browsers only allow sound after a tap: relay mode plays its own audio, so unlock it on any tap.
+document.addEventListener("pointerdown", () => session?.relay?.resumeAudio(), { capture: true, passive: true });
 
 let wakeLock = null;
 async function keepPhoneAwake() {
@@ -152,6 +168,8 @@ function leaveSession() {
   $("#session").hidden = true;
   $("#login").hidden = false;
   $("#screen").srcObject = null;
+  $("#screen").hidden = false;
+  $("#screen-relay").hidden = true;
   wakeLock?.release?.().catch(() => {});
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   showSavedState();
@@ -159,6 +177,7 @@ function leaveSession() {
 
 function enableSound() {
   const v = $("#screen");
+  if (session?.relay) { $("#sound-btn").hidden = true; session.relay.resumeAudio(); return; }
   if (!$("#audio-on").checked) { v.muted = true; return; }
   v.muted = false;
   v.play().then(() => ($("#sound-btn").hidden = true)).catch(() => {

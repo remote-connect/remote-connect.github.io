@@ -66,6 +66,7 @@ Your key is always available from the RemoteConnect icon next to the clock.
 - The website is plain HTML and JavaScript, hosted on GitHub Pages from this repository.
 - Your key never leaves your devices. The phone and the PC each derive a room name and an authentication key from it. Every connection message is signed with that key, so the Worker can't read or forge them.
 - Once connected, everything travels over an encrypted WebRTC connection between your phone and your PC.
+- **Relay mode.** On mobile data both sides are often behind the provider's shared addresses (carrier-grade NAT), and no direct route exists. After 5 seconds without one, the session continues through the same Worker instead. Every message is sealed with AES-256-GCM under a key from your login, so the Worker forwards bytes it can't read or change. The phone's browser decodes the picture itself, and the PC only sends a new frame once the previous ones have arrived, so a slow link lowers the frame rate instead of adding delay.
 - Screen capture uses Windows Desktop Duplication, and video is encoded on the graphics card.
 
 ## Keeping it safe
@@ -77,7 +78,7 @@ Your key is always available from the RemoteConnect icon next to the clock.
 ## Requirements
 
 - **PC:** Windows 10 or 11, 64-bit.
-- **Phone:** any recent iPhone or Android phone with Safari or Chrome. A tablet or another computer works too.
+- **Phone:** any recent iPhone or Android phone with Safari or Chrome. A tablet or another computer works too. Relay mode (mobile data without a direct route) needs iOS 16.4+ or Chrome 94+.
 
 ## Uninstall
 
@@ -88,6 +89,7 @@ Go to **Settings → Apps → RemoteConnect → Uninstall**. Your key is kept un
 | Problem | What to do |
 | --- | --- |
 | The phone says the PC is offline | Make sure the PC is on and connected to the internet. The tray icon is blue when the PC is online. |
+| On mobile data it takes ~5 seconds to connect | That's relay mode starting: no direct route exists on that network. It then works normally. |
 | The picture freezes but the mouse moves | Update to 1.0.1 or newer. The page now asks for a fresh frame automatically. |
 | You forgot the key | Click the RemoteConnect icon next to the clock. |
 | The icon next to the clock is missing | Open **RemoteConnect** from the Start menu. |

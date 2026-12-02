@@ -1,6 +1,14 @@
 // Connection to the PC: broker websocket -> mutual key proof -> WebRTC (video/audio + data channels).
+// If WebRTC can't find a route (typically mobile data on one side and carrier-grade NAT on the other),
+// the session continues through the broker in relay mode (see relay.js).
 import { b64, unb64, hmac, randomBytes, constantTimeEqual } from "./crypto.js";
 import { BROKER } from "./config.js";
+import { Relay, relaySupported } from "./relay.js";
+
+// How long a direct (WebRTC) connection may take before falling back to the relay. On Wi-Fi it's
+// up in well under a second; once a network needed the relay, the next attempt gives up sooner.
+const DIRECT_TIMEOUT_MS = 5000;
+const DIRECT_TIMEOUT_AFTER_RELAY_MS = 2500;
 
 export class Session extends EventTarget {
   constructor({ roomId, authKey }) {
@@ -34,13 +42,18 @@ export class Session extends EventTarget {
     this.cleanup();
     this.status("connecting", "Reaching broker…");
     const ws = new WebSocket(`${BROKER.replace(/^http/, "ws")}/ws?room=${this.roomId}&role=client`);
+    ws.binaryType = "arraybuffer";
     this.ws = ws;
-    ws.onmessage = (e) => this.onBroker(e.data).catch((err) => console.error(err));
+    ws.onmessage = (e) => {
+      if (typeof e.data !== "string") { this.relay?.onBinary(e.data); return; }
+      this.onBroker(e.data).catch((err) => console.error(err));
+    };
     ws.onclose = (e) => {
       if (ws !== this.ws) return;
       if (e.code === 4029) this.status("error", "Too many attempts — wait a minute.");
-      // The websocket is only needed for setup; once WebRTC is up we can live without it.
-      if (this.state !== "connected") this.scheduleReconnect();
+      // The websocket is only needed for setup once WebRTC is up; in relay mode it IS the connection.
+      if (this.relay) { this.emit("lost"); this.scheduleReconnect(); }
+      else if (this.state !== "connected") this.scheduleReconnect();
     };
     this.every(25_000, () => ws.readyState === 1 && ws.send("ping"));
   }
@@ -71,6 +84,7 @@ export class Session extends EventTarget {
         this.status("waiting", "PC came online, verifying key…");
         return;
       case "host-offline":
+        if (this.relay) { this.emit("lost"); this.scheduleReconnect(); return; }
         if (this.state !== "connected") this.status("waiting", "PC is offline — waiting for it to come online…");
         return;
       case "error":
@@ -114,6 +128,9 @@ export class Session extends EventTarget {
         this.recvSeq = 0;
         this.status("negotiating", "Key OK — starting stream…");
         this.createPeer(data.ice || []);
+        clearTimeout(this.relayTimer);
+        this.relayTimer = setTimeout(() => this.startRelay("no direct route"),
+          this.usedRelay ? DIRECT_TIMEOUT_AFTER_RELAY_MS : DIRECT_TIMEOUT_MS);
         return;
       }
       case "sig":
@@ -187,6 +204,10 @@ export class Session extends EventTarget {
     };
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
+      if (pc === this.pc && st === "failed" && this.connectedLink !== pc && this.canRelay()) {
+        this.startRelay("direct connection failed"); // never got through: no need to wait for the timer
+        return;
+      }
       if (st === "failed" || st === "closed") {
         if (pc === this.pc && !this.closedByUser) {
           this.emit("lost");
@@ -233,9 +254,45 @@ export class Session extends EventTarget {
     }
   }
 
+  canRelay() {
+    return !this.relay && !this.closedByUser && !!this.sessionKey && this.ws?.readyState === 1 && relaySupported();
+  }
+
+  /** No direct route to the PC: carry on through the broker, end-to-end encrypted with this login's key. */
+  async startRelay(reason) {
+    clearTimeout(this.relayTimer);
+    const pc = this.pc;
+    if (pc && this.connectedLink === pc) return; // direct connection made it after all
+    if (!this.canRelay()) {
+      if (!relaySupported()) this.status("error", "No direct route to the PC, and this browser is too old for relay mode. Update it, or use Wi-Fi.");
+      return;
+    }
+    console.info(`relay mode: ${reason}`);
+    this.status("negotiating", "No direct route — connecting through the relay…");
+    this.pc = null;
+    try { pc?.close(); } catch {}
+    this.ctl = this.file = this.input = null;
+    const relay = new Relay(this.ws, this.sessionKey);
+    this.relay = relay;
+    this.usedRelay = true;
+    await relay.init(); // key ready before the PC's first message can arrive
+    if (this.relay !== relay) return;
+    this.ctl = relay.ctl;
+    this.file = relay.file;
+    this.input = relay.input;
+    relay.ctl.onopen = () => this.onConnected();
+    relay.ctl.onmessage = (ev) => { try { this.emit("ctl", JSON.parse(ev.data)); } catch {} };
+    relay.file.onmessage = (ev) => this.emit("file", ev.data);
+    relay.addEventListener("stats", (e) => this.emit("stats", e.detail));
+    this.emit("relay", relay);
+    await this.sendSignal({ t: "relay" });
+  }
+
   onConnected() {
-    if (this.connectedPc === this.pc) return; // "open" can be observed twice for the same channel
-    this.connectedPc = this.pc;
+    const link = this.relay || this.pc;
+    if (this.connectedLink === link) return; // "open" can be observed twice for the same channel
+    this.connectedLink = link;
+    clearTimeout(this.relayTimer);
     this.retry = 0;
     this.status("connected", "Connected");
     this.emit("connected");
@@ -282,7 +339,7 @@ export class Session extends EventTarget {
     }
     this.lastStats = { t: now, video };
     this.emit("stats", out);
-    this.sendCtl({ t: "stats", rtt: out.rtt, loss: out.loss, fps: out.fps, kbps: out.kbps });
+    this.sendCtl({ t: "stats", rtt: out.rtt, loss: out.loss, fps: out.fps, kbps: out.kbps, relay: out.relay });
   }
 
   cleanup() {
@@ -290,7 +347,11 @@ export class Session extends EventTarget {
     this.timers = [];
     clearTimeout(this.discTimer);
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.relayTimer);
     this.reconnectTimer = null;
+    this.relay?.close();
+    this.relay = null;
+    this.connectedLink = null;
     try { this.ctl?.close(); } catch {}
     try { this.file?.close(); } catch {}
     try { this.input?.close(); } catch {}
